@@ -1,0 +1,18 @@
+[package]
+name = "ransack"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "MIT"
+authors = ["Bindles"]
+description = "Search, filter and sort query strings shaped like the ransack gem: parsed q[...] predicates over JSON records with sorting."
+repository = "https://github.com/Bindles/ransack"
+homepage = "https://bindles-rust-ports-7k5h3q.freebuff.site/docs/ransack"
+readme = "README.md"
+keywords = ["rustports", "rust", "rails"]
+categories = ["development-tools"]
+
+[dependencies]
+serde_json = { version = "1" }
+form_urlencoded = { version = "1" }
+thiserror = { version = "2" }
