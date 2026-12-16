@@ -91,6 +91,7 @@
 //!   comparison where possible and falls back to `f64` for decimals/exponents.
 
 #![forbid(unsafe_code)]
+#![warn(missing_docs)]
 
 use std::cmp::Ordering;
 
