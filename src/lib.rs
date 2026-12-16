@@ -358,7 +358,15 @@ impl Ransack {
 
     /// Like [`Ransack::apply`], but returns owned clones of the matches.
     pub fn apply_owned(&self, records: &[Value]) -> Vec<Value> {
-        self.apply(records).into_iter().cloned().collect()
+        let mut matched: Vec<Value> = records
+            .iter()
+            .filter(|record| self.matches_record(record))
+            .cloned()
+            .collect();
+        if !self.sorts.is_empty() {
+            matched.sort_by(|left, right| self.compare_records(left, right));
+        }
+        matched
     }
 
     fn matches_record(&self, record: &Value) -> bool {
@@ -396,10 +404,10 @@ fn parse_sort_value(value: &str) -> Result<Vec<Sort>, RansackError> {
         if entry.is_empty() {
             return Err(RansackError::InvalidQuery("empty sort entry".to_string()));
         }
-        let tokens: Vec<&str> = entry.split_whitespace().collect();
-        let (field, direction) = match tokens.as_slice() {
-            [field] => (*field, SortDirection::Asc),
-            [field, dir] => {
+        let mut tokens = entry.split_whitespace();
+        let (field, direction) = match (tokens.next(), tokens.next(), tokens.next()) {
+            (Some(field), None, None) => (field, SortDirection::Asc),
+            (Some(field), Some(dir), None) => {
                 let direction = if dir.eq_ignore_ascii_case("asc") {
                     SortDirection::Asc
                 } else if dir.eq_ignore_ascii_case("desc") {
@@ -409,7 +417,7 @@ fn parse_sort_value(value: &str) -> Result<Vec<Sort>, RansackError> {
                         "invalid sort direction `{dir}` in `{entry}`"
                     )));
                 };
-                (*field, direction)
+                (field, direction)
             }
             _ => {
                 return Err(RansackError::InvalidQuery(format!(
@@ -517,18 +525,14 @@ fn eval_field(field: FieldValue<'_>, predicate: Predicate, target: &str) -> bool
             field,
             FieldValue::Present(Value::String(s)) if !s.contains(target)
         ),
-        Predicate::ICont => match field {
-            FieldValue::Present(Value::String(s)) => s
-                .to_ascii_lowercase()
-                .contains(&target.to_ascii_lowercase()),
-            _ => false,
-        },
-        Predicate::NotICont => match field {
-            FieldValue::Present(Value::String(s)) => !s
-                .to_ascii_lowercase()
-                .contains(&target.to_ascii_lowercase()),
-            _ => false,
-        },
+        Predicate::ICont => matches!(
+            field,
+            FieldValue::Present(Value::String(s)) if contains_ascii_case_insensitive(s, target)
+        ),
+        Predicate::NotICont => matches!(
+            field,
+            FieldValue::Present(Value::String(s)) if !contains_ascii_case_insensitive(s, target)
+        ),
         Predicate::Start => matches!(
             field,
             FieldValue::Present(Value::String(s)) if s.starts_with(target)
@@ -601,6 +605,29 @@ fn eval_field(field: FieldValue<'_>, predicate: Predicate, target: &str) -> bool
             _ => false,
         },
     }
+}
+
+fn contains_ascii_case_insensitive(haystack: &str, needle: &str) -> bool {
+    let needle = needle.as_bytes();
+    if needle.is_empty() {
+        return true;
+    }
+    let haystack = haystack.as_bytes();
+    if needle.len() > haystack.len() {
+        return false;
+    }
+    let first = needle[0];
+    let last = haystack.len() - needle.len();
+    let mut start = 0usize;
+    while start <= last {
+        if haystack[start].eq_ignore_ascii_case(&first)
+            && haystack[start + 1..start + needle.len()].eq_ignore_ascii_case(&needle[1..])
+        {
+            return true;
+        }
+        start += 1;
+    }
+    false
 }
 
 fn equals_target(value: &Value, target: &str) -> bool {

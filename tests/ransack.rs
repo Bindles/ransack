@@ -559,3 +559,56 @@ fn sort_with_unknown_field_keeps_stable_order() {
     assert_eq!(run("q[s]=missing_field+asc"), vec![1, 2, 3, 4]);
     assert_eq!(run("q[s]=missing_field+desc"), vec![1, 2, 3, 4]);
 }
+
+#[test]
+fn i_cont_matches_ascii_case_without_unicode_folding() {
+    let data = vec![
+        json!({"id": 1, "name": "ÄBC"}),
+        json!({"id": 2, "name": "aBcDe"}),
+        json!({"id": 3, "name": ""}),
+        json!({"id": 4, "name": null}),
+    ];
+    let ids = |query: Ransack| ids_from(query.apply(&data));
+
+    assert_eq!(
+        ids(Ransack::new().condition("name", Predicate::ICont, "bc")),
+        vec![1, 2]
+    );
+    assert_eq!(
+        ids(Ransack::new().condition("name", Predicate::ICont, "Äbc")),
+        vec![1]
+    );
+    assert_eq!(
+        ids(Ransack::new().condition("name", Predicate::ICont, "äbc")),
+        Vec::<i64>::new()
+    );
+    assert_eq!(
+        ids(Ransack::new().condition("name", Predicate::ICont, "BCDE")),
+        vec![2]
+    );
+    assert_eq!(
+        ids(Ransack::new().condition("name", Predicate::ICont, "")),
+        vec![1, 2, 3]
+    );
+    assert_eq!(
+        ids(Ransack::new().condition("name", Predicate::NotICont, "bc")),
+        vec![3]
+    );
+}
+
+#[test]
+fn apply_owned_matches_sorted_references_without_changing_input() {
+    let data = records();
+    let query = Ransack::parse("q[active_eq]=true&q[s]=age+desc").unwrap();
+    let expected = ids_from(query.apply(&data));
+    let owned = query.apply_owned(&data);
+    assert_eq!(expected, vec![3, 1]);
+    assert_eq!(
+        owned
+            .iter()
+            .map(|record| record["id"].as_i64().unwrap())
+            .collect::<Vec<_>>(),
+        expected
+    );
+    assert_eq!(data, records());
+}
