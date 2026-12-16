@@ -107,6 +107,48 @@ Value rank: `null/missing < bool < number < string < other` (arrays compare
 element-wise, objects by JSON text). `desc` reverses the comparison, so missing
 values sort first ascending and last descending. No sorts keeps original order.
 
+## Builder and edge cases
+
+`Ransack::new()` plus `condition`, `or_condition` and `sort` are unchecked
+builders: they accept field names and value strings verbatim without parsing or
+validation. Missing fields behave as JSON null, so a condition on an
+empty-string field name matches only a record with an empty key; an
+`or_condition` with an empty field list matches nothing; sorting by a missing
+field keeps stable input order.
+
+- Conditions keep the order they are first seen; repeated parameters or array
+  form values for the same expression are joined with commas in encounter
+  order before evaluation.
+- Field paths may contain Unicode; `i_cont` folds ASCII letters only and
+  compares non-ASCII bytes exactly, and an empty needle matches every string
+  field for `i_cont`/`cont`.
+- Numeric equality and range predicates handle signed 64-bit, unsigned 64-bit
+  and decimal numbers without overflowing: integer targets use exact integer
+  comparisons first and fall back to `f64` for decimals or exponents.
+- Sorting is stable; arrays compare element by element with shorter arrays
+  first, objects compare by compact JSON text, and missing/null values rank
+  below booleans, numbers, strings and arrays/objects.
+- `RansackError` implements `Error` and `Display`; parser failures return
+  `UnknownPredicate(suffix)` or `InvalidQuery(message)` with the offending text.
+
+## Error handling
+
+```rust
+use ransack::{Ransack, RansackError};
+
+assert_eq!(
+    Ransack::parse("q[title_bogus]=x"),
+    Err(RansackError::UnknownPredicate("bogus".to_string()))
+);
+assert!(matches!(
+    Ransack::parse("q[title_cont=x"),
+    Err(RansackError::InvalidQuery(_))
+));
+let query = Ransack::parse("q[title_eq]=Hello&page=2").unwrap();
+assert_eq!(query.conditions().len(), 1);
+assert!(query.sorts().is_empty());
+```
+
 ## Divergences and limits
 
 - In-memory only over `serde_json::Value`; no SQL or ActiveRecord scope builder.
@@ -127,6 +169,13 @@ cargo fmt --all -- --check
 cargo clippy --all-targets --all-features -- -D warnings
 cargo test --all-features
 ```
+
+The suite covers parsing and evaluation of every predicate, string/number/
+boolean equality rules, ASCII-only `i_cont` including multibyte input,
+comparison and numeric boundaries (`i64::MIN`, `u64::MAX`, decimals), array
+and repeated parameters, null/present/blank and OR groups, dotted paths,
+sorting by rank and stability, builder behavior, Unicode fields, malformed
+queries, `apply_owned` and input immutability.
 
 ## License
 

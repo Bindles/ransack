@@ -612,3 +612,78 @@ fn apply_owned_matches_sorted_references_without_changing_input() {
     );
     assert_eq!(data, records());
 }
+
+#[test]
+fn unicode_fields_and_values_match_without_panics() {
+    let data = vec![
+        json!({"id": 1, "café": "café"}),
+        json!({"id": 2, "café": "other"}),
+    ];
+    let found = Ransack::parse("q[caf%C3%A9_i_cont]=CAF%C3%A9")
+        .unwrap()
+        .apply(&data);
+    assert_eq!(ids_from(found), vec![1]);
+    let found = Ransack::parse("q[caf%C3%A9_i_cont]=CAF%C3%89")
+        .unwrap()
+        .apply(&data);
+    assert_eq!(ids_from(found), Vec::<i64>::new());
+}
+
+#[test]
+fn i_cont_short_and_long_needles_do_not_panic() {
+    let data = vec![
+        json!({"id": 1, "text": "é"}),
+        json!({"id": 2, "text": "abcé"}),
+    ];
+    let long = Ransack::parse("q[text_i_cont]=éé").unwrap().apply(&data);
+    assert_eq!(ids_from(long), Vec::<i64>::new());
+    let empty = Ransack::parse("q[text_i_cont]=").unwrap().apply(&data);
+    assert_eq!(ids_from(empty), vec![1, 2]);
+    let folded = Ransack::parse("q[text_i_cont]=ABC%C3%A9")
+        .unwrap()
+        .apply(&data);
+    assert_eq!(ids_from(folded), vec![2]);
+}
+
+#[test]
+fn builder_empty_fields_and_or_lists_match_nothing_without_panicking() {
+    let data = records();
+    assert_eq!(
+        ids_from(
+            Ransack::new()
+                .or_condition(&[], Predicate::Eq, "x")
+                .apply(&data)
+        ),
+        Vec::<i64>::new()
+    );
+    assert_eq!(
+        ids_from(
+            Ransack::new()
+                .condition("", Predicate::Eq, "x")
+                .apply(&data)
+        ),
+        Vec::<i64>::new()
+    );
+    let sorted = Ransack::new().sort("", SortDirection::Desc).apply(&data);
+    assert_eq!(ids_from(sorted), vec![1, 2, 3, 4]);
+}
+
+#[test]
+fn numeric_boundaries_compare_exactly() {
+    let data = vec![
+        json!({"id": 1, "n": u64::MAX}),
+        json!({"id": 2, "n": i64::MIN}),
+        json!({"id": 3, "n": 2.5}),
+    ];
+    for (query, expected) in [
+        ("q[n_eq]=18446744073709551615", vec![1]),
+        ("q[n_eq]=-9223372036854775808", vec![2]),
+        ("q[n_gteq]=18446744073709551615", vec![1]),
+        ("q[n_lt]=-9223372036854775807", vec![2]),
+        ("q[n_gt]=2", vec![1, 3]),
+        ("q[n_eq]=2.5", vec![3]),
+    ] {
+        let found = Ransack::parse(query).unwrap().apply(&data);
+        assert_eq!(ids_from(found), expected, "{query}");
+    }
+}
